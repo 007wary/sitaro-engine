@@ -19,6 +19,7 @@ This repository is public because it uses the [Swiss Ephemeris](https://www.astr
 | Nakshatra | Nakshatra, pada and nakshatra lord for the Lagna and every planet |
 | Aspects | Parashari graha drishti (7th for all; Mars 4/8, Jupiter 5/9, Saturn 3/10). Rahu/Ketu aspects not included. |
 | Dasha | Vimshottari: all 9 mahadashas with antardashas, using true sidereal solar years; current and next period |
+| Navamsa (D9) | Parashari: each sign split into nine 3°20' parts, counted on from Aries (the same as the nakshatra pada); sign of the Lagna and every planet, houses counted from the D9 Lagna (since 1.1.0) |
 | Time zones | IANA time zone database (includes India's 1941–45 war time). For births in India before 1956 the result is flagged `needsTimeConfirmation`, and the caller may send its own `utcOffsetMinutes`. |
 
 These settings were chosen to match the free reference software Jagannatha Hora. On the test chart in `tests/` every planet and the Lagna agree within 5 arc-seconds, and the dasha dates fall on the same day.

@@ -5,7 +5,7 @@
 // T1, T2, T3 and T5 are regression checks against the Phase 0 engine-test output.
 
 import { assert, assertAlmostEquals, assertEquals } from "jsr:@std/assert@1";
-import { calculateChart } from "../supabase/functions/_shared/engine.ts";
+import { calculateChart, NAKSHATRAS, navamsaSignIndex, SIGNS } from "../supabase/functions/_shared/engine.ts";
 import { localToUtc } from "../supabase/functions/_shared/time.ts";
 import { validateBirthInput } from "../supabase/functions/_shared/validate.ts";
 
@@ -91,6 +91,61 @@ Deno.test("T4 Vimshottari matches Jagannatha Hora dates (same day)", () => {
   assertEquals(T4.vimshottari.current.mahadasha?.lord, "Moon");
   assertEquals(T4.vimshottari.current.antardasha?.lord, "Rahu");
   assertEquals(T4.vimshottari.current.nextAntardasha?.lord, "Jupiter");
+});
+
+Deno.test("T4 Navamsa (D9) signs and houses", () => {
+  // Follows from the T4 padas above (checked against Jagannatha Hora): D9 part = nakshatra × 4 + pada − 1
+  assertEquals(T4.navamsa.lagna, { sign: "Libra", signIndex: 6 }); // Pushya 3
+  const expected: Record<string, [string, number]> = {
+    Sun: ["Pisces", 6], // Swati 4
+    Moon: ["Sagittarius", 3], // Jyeshtha 1
+    Mars: ["Sagittarius", 3], // Ardra 1
+    Mercury: ["Scorpio", 2], // Chitra 4
+    Jupiter: ["Capricorn", 4], // Revati 2
+    Venus: ["Capricorn", 4], // Uttara Phalguni 2
+    Saturn: ["Virgo", 12], // Pushya 2
+    Rahu: ["Gemini", 9], // Vishakha 3
+    Ketu: ["Sagittarius", 3], // Krittika 1
+  };
+  assertEquals(T4.navamsa.planets.length, 9);
+  for (const p of T4.navamsa.planets) {
+    assertEquals([p.sign, p.house], expected[p.planet], p.planet);
+  }
+  assertEquals(T4.engine.version, "1.1.0");
+});
+
+Deno.test("Navamsa boundaries in every kind of sign", () => {
+  const at = (sign: number, d: number, m = 0, s = 0) => navamsaSignIndex(sign * 30 + d + m / 60 + s / 3600);
+  // Movable (Aries) starts in itself, fixed (Taurus) in the 9th, dual (Gemini) in the 5th, water (Cancer) in itself
+  assertEquals(at(0, 0), 0); // Aries 0° → Aries
+  assertEquals(at(0, 3, 19, 59), 0); // still Aries
+  assertEquals(at(0, 3, 20), 1); // Aries 3°20' → Taurus (exactly on the boundary)
+  assertEquals(at(0, 29, 59, 59), 8); // last part of Aries → Sagittarius
+  assertEquals(at(1, 0), 9); // Taurus 0° → Capricorn
+  assertEquals(at(2, 0), 6); // Gemini 0° → Libra
+  assertEquals(at(3, 0), 3); // Cancer 0° → Cancer
+  assertEquals(at(4, 0), 0); // Leo 0° → Aries
+  assertEquals(at(11, 29, 59, 59), 11); // last part of Pisces → Pisces
+  assertEquals(navamsaSignIndex(360), 0); // wraps round
+  assertEquals(navamsaSignIndex(-0.5), 11); // just before Aries = end of Pisces
+});
+
+Deno.test("Navamsa always agrees with the nakshatra pada (T1–T5)", () => {
+  const cases = [
+    ["1880-03-15", "06:30", 22.5726, 88.3639], ["1925-07-20", "14:00", 19.0760, 72.8777],
+    ["1943-01-10", "09:00", 28.6139, 77.2090], ["1975-11-05", "22:15:19", 26.1444, 91.7361],
+    ["2003-05-25", "04:45", 13.0827, 80.2707],
+  ] as const;
+  for (const [date, time, lat, lon] of cases) {
+    const r = calculateChart({ date, time, latitude: lat, longitude: lon, timezone: "Asia/Kolkata", today: "2026-11-20" });
+    const fromPada = (nakshatra: string, pada: number) => SIGNS[(NAKSHATRAS.indexOf(nakshatra) * 4 + pada - 1) % 12];
+    assertEquals(r.navamsa.lagna.sign, fromPada(r.lagna.nakshatra, r.lagna.pada), `${date} Lagna`);
+    for (const p of r.planets) {
+      const d9 = r.navamsa.planets.find((q) => q.planet === p.planet)!;
+      assertEquals(d9.sign, fromPada(p.nakshatra, p.pada), `${date} ${p.planet}`);
+      assertEquals(d9.house, ((d9.signIndex - r.navamsa.lagna.signIndex + 12) % 12) + 1, `${date} ${p.planet} house`);
+    }
+  }
 });
 
 Deno.test("Regression: T1, T2, T3, T5 (Phase 0 output, within 3 arc-seconds)", () => {

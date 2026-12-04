@@ -8,11 +8,12 @@
 //   - whole-sign houses, Lagna from the standard ascendant formula
 //   - Parashari aspects (graha drishti); Rahu/Ketu aspects not included
 //   - Vimshottari dasha with "true sidereal solar years" (a year = the Sun returning to the same sidereal longitude)
+//   - Navamsa (D9): Parashari, each sign split into nine 3°20' parts (1.1.0)
 
 import * as swe from "./swisseph/swe.ts";
 import { localToUtc } from "./time.ts";
 
-export const ENGINE_VERSION = "1.0.0";
+export const ENGINE_VERSION = "1.1.0";
 
 // ---------- Input and output types ----------
 
@@ -87,6 +88,25 @@ export interface Mahadasha extends Period {
   antardashas: Period[];
 }
 
+/** A sign in a divisional chart. */
+export interface VargaSign {
+  sign: string;
+  /** 0 = Aries ... 11 = Pisces */
+  signIndex: number;
+}
+
+export interface VargaPlanet extends VargaSign {
+  planet: string;
+  /** House 1..12 counted from this chart's own Lagna sign (whole-sign houses) */
+  house: number;
+}
+
+/** Navamsa (D9). Only signs: degrees inside a divisional chart are not used. */
+export interface Navamsa {
+  lagna: VargaSign;
+  planets: VargaPlanet[];
+}
+
 export interface ChartResult {
   engine: {
     name: string;
@@ -98,6 +118,7 @@ export interface ChartResult {
     houses: string;
     aspects: string;
     dasha: string;
+    navamsa: string;
   };
   birth: {
     localDate: string;
@@ -117,6 +138,7 @@ export interface ChartResult {
   planets: PlanetPosition[];
   houses: House[];
   aspects: Aspect[];
+  navamsa: Navamsa;
   vimshottari: {
     birthLord: string;
     /** Years of the first mahadasha left at birth */
@@ -201,6 +223,27 @@ function position(longitude: number): Position {
     nakshatraIndex,
     nakshatraLord: DASHA[nakshatraIndex % 9].lord,
     pada: Math.floor((lon % NAK_SPAN) / (NAK_SPAN / 4)) + 1,
+  };
+}
+
+/**
+ * Navamsa (D9) sign of a sidereal longitude: the zodiac is split into 108 parts of 3°20', counted on
+ * from Aries (so Aries starts in Aries, Taurus in Capricorn, Gemini in Libra, Cancer in Cancer, …).
+ * The same as the nakshatra pada: part number = nakshatra × 4 + (pada − 1).
+ * The tiny extra keeps a longitude exactly on a boundary (e.g. 3°20') from falling back by rounding.
+ */
+export function navamsaSignIndex(longitude: number): number {
+  return Math.floor((norm(longitude) * 9) / 30 + 1e-9) % 12;
+}
+
+function navamsa(lagnaLongitude: number, planets: PlanetPosition[]): Navamsa {
+  const lagnaIndex = navamsaSignIndex(lagnaLongitude);
+  return {
+    lagna: { sign: SIGNS[lagnaIndex], signIndex: lagnaIndex },
+    planets: planets.map((p) => {
+      const signIndex = navamsaSignIndex(p.longitude);
+      return { planet: p.planet, sign: SIGNS[signIndex], signIndex, house: ((signIndex - lagnaIndex + 12) % 12) + 1 };
+    }),
   };
 }
 
@@ -365,6 +408,7 @@ export function calculateChart(input: BirthInput): ChartResult {
       houses: "whole sign",
       aspects: "Parashari graha drishti (Rahu/Ketu not included)",
       dasha: "Vimshottari, true sidereal solar years",
+      navamsa: "D9, Parashari (3°20' parts)",
     },
     birth: {
       localDate: input.date,
@@ -383,6 +427,7 @@ export function calculateChart(input: BirthInput): ChartResult {
     planets,
     houses,
     aspects,
+    navamsa: navamsa(lagna.longitude, planets),
     vimshottari: vimshottari(moon.longitude, jd, todayJd, todayIso),
   };
 }
