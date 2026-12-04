@@ -3,7 +3,7 @@
 [![Tests](https://github.com/007wary/sitaro-engine/actions/workflows/test.yml/badge.svg)](https://github.com/007wary/sitaro-engine/actions/workflows/test.yml)
 
 The open-source astrology calculation engine behind **Sitaro: AI Kundli & Astrology** (Android, by Wary Dev).
-It runs as Supabase Edge Functions: `chart` turns birth details into a Vedic (sidereal) birth chart, `sky` gives the day's planet positions for the daily horoscope, and `panchang` gives the day's Panchang for a place.
+It runs as Supabase Edge Functions: `chart` turns birth details into a Vedic (sidereal) birth chart, `sky` gives the day's planet positions for the daily horoscope, `panchang` gives the day's Panchang for a place, and `match` gives Kundli matching (Ashtakoota) for two people.
 
 This repository is public because it uses the [Swiss Ephemeris](https://www.astro.com/swisseph/), which is licensed under the GNU Affero General Public License v3. The engine is published under the same licence (see `LICENSE`). The Sitaro app itself, its AI prompts and its other server functions are separate programs that only call this engine over the network.
 
@@ -68,6 +68,26 @@ The function stores nothing and never logs birth details.
 Tithi, nakshatra, yoga and karana are listed from sunrise to the next sunrise, each with its end time (local time, its own date, and UTC). The Panchang uses standard Lahiri (`SE_SIDM_LAHIRI`) with apparent positions, as India's Rashtriya Panchang and Drik Panchang do; `chart` keeps `SE_SIDM_LAHIRI_1940` with true positions to match Jagannatha Hora. Compared with Drik Panchang for three dates and three cities (`tests/daily_test.ts`), every time is within 2 minutes (most within 1). Described by `PanchangResult` in `supabase/functions/_shared/panchang.ts`. Places beyond 60° latitude are not supported.
 
 Neither function stores anything or logs the request.
+
+## Kundli matching: `match` (since 1.2.0)
+
+`POST /functions/v1/match` with two people, each in the same format as `chart` plus `timeKnown`:
+
+```json
+{
+  "bride": { "date": "1986-12-03", "time": "12:00", "latitude": 28.6139, "longitude": 77.209, "timezone": "Asia/Kolkata", "timeKnown": true },
+  "groom": { "date": "1987-12-24", "latitude": 28.6139, "longitude": 77.209, "timezone": "Asia/Kolkata", "timeKnown": false }
+}
+```
+
+| Item | Method |
+|---|---|
+| System | Ashtakoota (North Indian guna milan), 36 points, from each person's Moon sign and nakshatra |
+| Kootas | Varna 1, Vashya 2 (Sagittarius and Capricorn split at 15°), Tara 3 (counted both ways; remainders 3, 5, 7 give 0), Yoni 4 (14 animals), Graha Maitri 5 (sign lords), Gana 6, Bhakoot 7 (2/12, 5/9, 6/8 give 0), Nadi 8 |
+| Mangal check | Mars in house 1, 2, 4, 7, 8 or 12, counted from the Lagna and from the Moon; reported as facts only, not added to the score. No cancellation rules |
+| Unknown birth time | The Moon is checked every hour of the birth day and at 23:59; the result lists every Moon sign + nakshatra seen and the lowest and highest possible total. No Mangal check from the Lagna |
+
+The tables are the standard North Indian ones as used by Drik Panchang's Kundali Milan: every koota matches it on 6 test pairs in `tests/match_test.ts` (Drik Panchang leaves the half point out of its total; `total` here is the real sum). PyJHora (an open-source port of Jagannatha Hora) was the starting point; it reads the Gana table the other way round and differs in two Yoni cells. Described by `MatchResult` in `supabase/functions/_shared/match.ts`. The function stores nothing and never logs birth details.
 
 ## Run the tests
 

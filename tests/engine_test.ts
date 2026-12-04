@@ -111,7 +111,7 @@ Deno.test("T4 Navamsa (D9) signs and houses", () => {
   for (const p of T4.navamsa.planets) {
     assertEquals([p.sign, p.house], expected[p.planet], p.planet);
   }
-  assertEquals(T4.engine.version, "1.1.0");
+  assertEquals(T4.engine.version, "1.2.0");
 });
 
 Deno.test("Navamsa boundaries in every kind of sign", () => {

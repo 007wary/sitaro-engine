@@ -9,11 +9,12 @@
 //   - Parashari aspects (graha drishti); Rahu/Ketu aspects not included
 //   - Vimshottari dasha with "true sidereal solar years" (a year = the Sun returning to the same sidereal longitude)
 //   - Navamsa (D9): Parashari, each sign split into nine 3°20' parts (1.1.0)
+//   - Kundli matching (Ashtakoota, 36 points) + Mangal check: see match.ts (1.2.0)
 
 import * as swe from "./swisseph/swe.ts";
 import { localToUtc } from "./time.ts";
 
-export const ENGINE_VERSION = "1.1.0";
+export const ENGINE_VERSION = "1.2.0";
 
 // ---------- Input and output types ----------
 

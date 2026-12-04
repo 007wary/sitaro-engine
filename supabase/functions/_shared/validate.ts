@@ -1,6 +1,7 @@
 // Checks the request body before any calculation. Returns a clean BirthInput or an error message.
 
 import type { BirthInput } from "./engine.ts";
+import type { MatchInput } from "./match.ts";
 import { isValidTimeZone } from "./time.ts";
 
 export type ValidationResult = { ok: true; input: BirthInput } | { ok: false; error: string };
@@ -71,4 +72,29 @@ export function validateBirthInput(body: unknown): ValidationResult {
       today,
     },
   };
+}
+
+export type MatchValidation = { ok: true; input: MatchInput } | { ok: false; error: string };
+
+/** Time used when a birth time is unknown (the match then checks the whole day). */
+const UNKNOWN_TIME = "12:00";
+
+/**
+ * Request body of "match": { "bride": Person, "groom": Person }, where Person is the "chart" body plus
+ * "timeKnown": true | false. With timeKnown false, "time" may be left out (any time sent is ignored).
+ */
+export function validateMatchInput(body: unknown): MatchValidation {
+  if (typeof body !== "object" || body === null) return { ok: false, error: "Body must be a JSON object." };
+  const b = body as Record<string, unknown>;
+  const people: Partial<MatchInput> = {};
+  for (const side of ["bride", "groom"] as const) {
+    const p = b[side];
+    if (typeof p !== "object" || p === null) return { ok: false, error: `${side} must be an object.` };
+    const person = p as Record<string, unknown>;
+    if (typeof person.timeKnown !== "boolean") return { ok: false, error: `${side}.timeKnown must be true or false.` };
+    const checked = validateBirthInput({ ...person, time: person.timeKnown ? person.time : UNKNOWN_TIME, today: undefined });
+    if (!checked.ok) return { ok: false, error: `${side}: ${checked.error}` };
+    people[side] = { birth: checked.input, timeKnown: person.timeKnown };
+  }
+  return { ok: true, input: people as MatchInput };
 }
