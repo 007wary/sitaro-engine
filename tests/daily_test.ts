@@ -4,7 +4,7 @@
 // Our times must be within 2 minutes (sunrise/sunset, Rahu Kaal, Abhijit, nakshatra and yoga are mostly
 // within 1 minute; tithi and karana come out about 1.5 minutes later than Drik).
 
-import { assert, assertEquals } from "jsr:@std/assert@1";
+import { assert, assertEquals } from "@std/assert";
 import { calculatePanchang } from "../supabase/functions/_shared/panchang.ts";
 import { calculateSky } from "../supabase/functions/_shared/sky.ts";
 import { calculateChart } from "../supabase/functions/_shared/engine.ts";

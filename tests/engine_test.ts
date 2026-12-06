@@ -4,7 +4,7 @@
 // 5 Nov 1975, 22:15:19, +5:30, 91°E44'10", 26°N08'40" (made-up test person).
 // T1, T2, T3 and T5 are regression checks against the Phase 0 engine-test output.
 
-import { assert, assertAlmostEquals, assertEquals } from "jsr:@std/assert@1";
+import { assert, assertAlmostEquals, assertEquals } from "@std/assert";
 import { calculateChart, NAKSHATRAS, navamsaSignIndex, SIGNS } from "../supabase/functions/_shared/engine.ts";
 import { localToUtc } from "../supabase/functions/_shared/time.ts";
 import { validateBirthInput } from "../supabase/functions/_shared/validate.ts";

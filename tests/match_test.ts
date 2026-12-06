@@ -1,7 +1,7 @@
 // Tests for Kundli matching (Ashtakoota). Run: deno task test
 // All people here are made up: births at 12:00 in New Delhi.
 
-import { assert, assertEquals } from "jsr:@std/assert@1";
+import { assert, assertEquals } from "@std/assert";
 import {
   calculateMatch,
   GANA_NAMES,
