@@ -97,6 +97,138 @@ Deno.test("Panchang 10 Dec 2026 (Thursday) matches Drik Panchang in Delhi, Guwah
   }
 });
 
+// ---------- Algorithm audit (Sitaro D61, 2026-12-08): six more days read from Drik Panchang ----------
+const BHUJ = { latitude: 23.254, longitude: 69.6693 };
+
+Deno.test("Audit P1: Guwahati 21 Jun 2026 (far east, earliest sunrise)", () => {
+  const p = panchang("2026-06-21", "Guwahati");
+  near(p.sunrise.utc, "04:31", "sunrise");
+  near(p.sunset.utc, "18:18", "sunset");
+  assertEquals([p.tithi[0].paksha, p.tithi[0].name], ["Shukla", "Saptami"]);
+  near(p.tithi[0].ends.utc, "15:20", "tithi");
+  assertEquals(p.nakshatra[0].name, "Purva Phalguni");
+  near(p.nakshatra[0].ends.utc, "09:31", "nakshatra");
+  assertEquals(p.yoga[0].name, "Siddhi");
+  near(p.yoga[0].ends.utc, "11:21", "yoga");
+  assertEquals(p.karana[0].name, "Vanija");
+  near(p.karana[0].ends.utc, "15:20", "karana");
+  near(p.rahuKaal.start.utc, "16:35", "Rahu Kaal start");
+  near(p.rahuKaal.end.utc, "18:18", "Rahu Kaal end");
+  near(p.abhijit!.start.utc, "10:57", "Abhijit start");
+  near(p.abhijit!.end.utc, "11:52", "Abhijit end");
+});
+
+Deno.test("Audit P2: Bhuj 21 Dec 2026 (far west, latest sunrise)", () => {
+  const p = calculatePanchang({ date: "2026-12-21", ...BHUJ, timezone: "Asia/Kolkata" });
+  near(p.sunrise.utc, "07:28", "sunrise");
+  near(p.sunset.utc, "18:11", "sunset");
+  assertEquals([p.tithi[0].paksha, p.tithi[0].name, p.tithi[1].name], ["Shukla", "Dwadashi", "Trayodashi"]);
+  near(p.tithi[0].ends.utc, "17:36", "tithi");
+  assertEquals([p.nakshatra[0].name, p.nakshatra[1].name], ["Bharani", "Krittika"]);
+  near(p.nakshatra[0].ends.utc, "13:08", "nakshatra");
+  assertEquals(p.yoga[0].name, "Siddha");
+  near(p.yoga[0].ends.utc, "01:32", "yoga (next day)");
+  assertEquals(p.karana[0].name, "Balava");
+  near(p.karana[0].ends.utc, "17:36", "karana");
+  near(p.rahuKaal.start.utc, "08:49", "Rahu Kaal start");
+  near(p.rahuKaal.end.utc, "10:09", "Rahu Kaal end");
+  near(p.abhijit!.start.utc, "12:28", "Abhijit start");
+  near(p.abhijit!.end.utc, "13:11", "Abhijit end");
+});
+
+Deno.test("Audit P3: Delhi 2 Sep 2026 – two tithis end between sunrises (skipped tithi), Wednesday", () => {
+  const p = panchang("2026-09-02", "Delhi");
+  near(p.sunrise.utc, "05:59", "sunrise");
+  near(p.sunset.utc, "18:42", "sunset");
+  assertEquals(p.tithi.map((t) => `${t.paksha} ${t.name}`), ["Krishna Panchami", "Krishna Shashthi", "Krishna Saptami"]);
+  near(p.tithi[0].ends.utc, "06:12", "Panchami ends");
+  near(p.tithi[1].ends.utc, "04:25", "Shashthi ends (next day)");
+  assertEquals(p.nakshatra[0].name, "Bharani");
+  near(p.nakshatra[0].ends.utc, "01:43", "nakshatra (next day)");
+  assertEquals(p.yoga[0].name, "Dhruva");
+  near(p.yoga[0].ends.utc, "21:12", "yoga");
+  near(p.rahuKaal.start.utc, "12:21", "Rahu Kaal start");
+  near(p.rahuKaal.end.utc, "13:56", "Rahu Kaal end");
+  assertEquals(p.abhijit, null);
+});
+
+Deno.test("Audit P4: Delhi 17–18 Oct 2026 – Shukla Saptami at both sunrises (repeated tithi)", () => {
+  const a = panchang("2026-10-17", "Delhi");
+  near(a.sunrise.utc, "06:23", "17 Oct sunrise");
+  near(a.sunset.utc, "17:50", "17 Oct sunset");
+  assertEquals(a.tithi.map((t) => `${t.paksha} ${t.name}`), ["Shukla Saptami"]); // "upto full night"
+  assertEquals(a.tithi[0].ends.date, "2026-10-18");
+  assertEquals([a.nakshatra[0].name, a.nakshatra[1].name], ["Mula", "Purva Ashadha"]);
+  near(a.nakshatra[0].ends.utc, "09:47", "17 Oct nakshatra");
+  assertEquals(a.yoga[0].name, "Atiganda");
+  near(a.yoga[0].ends.utc, "23:03", "17 Oct yoga");
+  assertEquals(a.karana[0].name, "Garaja");
+  near(a.karana[0].ends.utc, "19:11", "17 Oct karana");
+  near(a.rahuKaal.start.utc, "09:15", "17 Oct Rahu Kaal start");
+  near(a.rahuKaal.end.utc, "10:40", "17 Oct Rahu Kaal end");
+  near(a.abhijit!.start.utc, "11:43", "17 Oct Abhijit start");
+  near(a.abhijit!.end.utc, "12:29", "17 Oct Abhijit end");
+
+  const b = panchang("2026-10-18", "Delhi");
+  near(b.sunrise.utc, "06:24", "18 Oct sunrise");
+  near(b.sunset.utc, "17:49", "18 Oct sunset");
+  assertEquals([b.tithi[0].name, b.tithi[1].name], ["Saptami", "Ashtami"]);
+  near(b.tithi[0].ends.utc, "08:27", "18 Oct Saptami ends");
+  assertEquals(b.tithi[0].ends.utc, a.tithi[0].ends.utc); // the same tithi seen from both days
+  assertEquals(b.nakshatra[0].name, "Purva Ashadha");
+  near(b.nakshatra[0].ends.utc, "12:49", "18 Oct nakshatra");
+  assertEquals(b.yoga[0].name, "Sukarma");
+  near(b.yoga[0].ends.utc, "23:56", "18 Oct yoga");
+});
+
+Deno.test("Audit P5: Delhi Amavasya 11 Sep 2026 and Purnima 26 Sep 2026 – the paksha changes", () => {
+  const a = panchang("2026-09-11", "Delhi");
+  near(a.sunrise.utc, "06:04", "11 Sep sunrise");
+  near(a.sunset.utc, "18:31", "11 Sep sunset");
+  assertEquals(a.tithi.slice(0, 2).map((t) => `${t.paksha} ${t.name}`), ["Krishna Amavasya", "Shukla Pratipada"]);
+  near(a.tithi[0].ends.utc, "08:56", "Amavasya ends");
+  assertEquals(a.karana.slice(0, 3).map((k) => k.name), ["Naga", "Kimstughna", "Bava"]);
+  near(a.karana[0].ends.utc, "08:56", "Naga ends");
+  near(a.karana[1].ends.utc, "20:17", "Kimstughna ends");
+  assertEquals(a.nakshatra[0].name, "Purva Phalguni");
+  near(a.nakshatra[0].ends.utc, "13:16", "11 Sep nakshatra");
+  assertEquals(a.yoga[0].name, "Sadhya");
+  near(a.yoga[0].ends.utc, "17:02", "11 Sep yoga");
+  near(a.rahuKaal.start.utc, "10:44", "11 Sep Rahu Kaal start");
+  near(a.rahuKaal.end.utc, "12:18", "11 Sep Rahu Kaal end");
+
+  const b = panchang("2026-09-26", "Delhi");
+  near(b.sunrise.utc, "06:11", "26 Sep sunrise");
+  near(b.sunset.utc, "18:13", "26 Sep sunset");
+  assertEquals(b.tithi.slice(0, 2).map((t) => `${t.paksha} ${t.name}`), ["Shukla Purnima", "Krishna Pratipada"]);
+  near(b.tithi[0].ends.utc, "22:18", "Purnima ends");
+  assertEquals(b.karana.slice(0, 3).map((k) => k.name), ["Vishti", "Bava", "Balava"]);
+  near(b.karana[0].ends.utc, "10:46", "Vishti ends");
+  near(b.karana[1].ends.utc, "22:18", "Bava ends");
+  assertEquals(b.nakshatra[0].name, "Purva Bhadrapada");
+  near(b.nakshatra[0].ends.utc, "11:32", "26 Sep nakshatra");
+  assertEquals(b.yoga[0].name, "Ganda");
+  near(b.yoga[0].ends.utc, "13:17", "26 Sep yoga");
+  near(b.rahuKaal.start.utc, "09:12", "26 Sep Rahu Kaal start");
+  near(b.rahuKaal.end.utc, "10:42", "26 Sep Rahu Kaal end");
+});
+
+Deno.test("Audit P6: Delhi 9 Dec 2026 – one tithi all day, Wednesday", () => {
+  const p = panchang("2026-12-09", "Delhi");
+  near(p.sunrise.utc, "07:02", "sunrise");
+  near(p.sunset.utc, "17:25", "sunset");
+  assertEquals(p.tithi.map((t) => `${t.paksha} ${t.name}`), ["Shukla Pratipada"]); // "upto full night"
+  assertEquals([p.nakshatra[0].name, p.nakshatra[1].name], ["Jyeshtha", "Mula"]);
+  near(p.nakshatra[0].ends.utc, "21:00", "nakshatra");
+  assertEquals([p.yoga[0].name, p.yoga[1].name], ["Dhriti", "Shula"]);
+  near(p.yoga[0].ends.utc, "08:40", "yoga");
+  assertEquals(p.karana.map((k) => k.name), ["Kimstughna", "Bava"]);
+  near(p.karana[0].ends.utc, "19:31", "karana");
+  near(p.rahuKaal.start.utc, "12:13", "Rahu Kaal start");
+  near(p.rahuKaal.end.utc, "13:31", "Rahu Kaal end");
+  assertEquals(p.abhijit, null);
+});
+
 Deno.test("Panchang: end times carry their own date; segments run in order up to the next sunrise", () => {
   const p = panchang("2026-12-10", "Delhi");
   assertEquals(p.nakshatra[1].name, "Purva Ashadha");
