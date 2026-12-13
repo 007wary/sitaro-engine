@@ -3,6 +3,8 @@
 // The 9 planets at 06:00 India time on a date (close to sunrise, when the Vedic day starts; one fixed time
 // for all of India – planet signs do not depend on the place), plus every planet that moves into another
 // sign before 06:00 the next day, found to the minute. Same settings as the birth chart (engine.ts).
+// Since 1.3.0 also "slowPlanets": Jupiter, Saturn, Rahu and Ketu with the date each entered its present sign and
+// every sign change in the next 3 years (for answers such as "when does Saturn leave this sign?").
 
 import * as swe from "./swisseph/swe.ts";
 import { FLAGS, julianDayUt, NAKSHATRAS, SIGNS } from "./engine.ts";
@@ -39,6 +41,29 @@ export interface SignChange {
   afterMidnight: boolean;
 }
 
+/** One sign change of a slow planet (1.3.0). */
+export interface SlowChange {
+  toSign: string;
+  toSignIndex: number;
+  /** India date "YYYY-MM-DD" */
+  date: string;
+  /** ISO 8601 UTC, to the minute */
+  atUtc: string;
+}
+
+/** Jupiter, Saturn, Rahu or Ketu: when it entered its present sign, and its sign changes ahead (1.3.0). */
+export interface SlowPlanet {
+  planet: string;
+  /** Its sign at 06:00 India time on the requested date */
+  sign: string;
+  signIndex: number;
+  /** India date when it last entered this sign; null if that was more than SLOW_YEARS ago */
+  enteredOn: string | null;
+  enteredUtc: string | null;
+  /** Every sign change in the next SLOW_YEARS years, in order (a retrograde planet can go back and enter again) */
+  changes: SlowChange[];
+}
+
 export interface SkyResult {
   /** India date "YYYY-MM-DD" */
   date: string;
@@ -46,7 +71,12 @@ export interface SkyResult {
   time: string;
   planets: SkyPlanet[];
   signChanges: SignChange[];
+  /** Jupiter, Saturn, Rahu and Ketu, in that order (1.3.0) */
+  slowPlanets: SlowPlanet[];
 }
+
+/** How far the slow-planet search looks back and ahead. */
+export const SLOW_YEARS = 3;
 
 const norm = (x: number) => ((x % 360) + 360) % 360;
 
@@ -114,5 +144,78 @@ export function calculateSky(date: string): SkyResult {
     });
   }
 
-  return { date, time: "06:00", planets, signChanges };
+  return { date, time: "06:00", planets, signChanges, slowPlanets: slowPlanets(utcMsAt(date, 0)) };
+}
+
+// ---------- Slow planets (1.3.0) ----------
+
+const DAY_MS = 86_400_000;
+const MINUTE_MS = 60_000;
+const SLOW_DAYS = Math.round(365.25 * SLOW_YEARS);
+
+const signAtMs = (name: string, ms: number) => signOf(planetAt(name, julianDayUt(ms)).longitude);
+
+/**
+ * The first minute after [loMs] (up to [hiMs]) when the planet is no longer in [oldSign], found by halving.
+ * loMs and hiMs are whole minutes apart. Jupiter, Saturn and the mean Rahu move at most about 0.25° a day,
+ * so they cross at most one sign line between two days in a row.
+ */
+function crossing(name: string, loMs: number, hiMs: number, oldSign: number): number {
+  while (hiMs - loMs > MINUTE_MS) {
+    const mid = loMs + Math.floor((hiMs - loMs) / MINUTE_MS / 2) * MINUTE_MS;
+    if (signAtMs(name, mid) === oldSign) loMs = mid;
+    else hiMs = mid;
+  }
+  return hiMs;
+}
+
+/**
+ * Jupiter, Saturn, Rahu and Ketu from [startMs] (06:00 India time): when each entered its present sign (looking back
+ * up to SLOW_YEARS) and every sign change in the next SLOW_YEARS, stepping one day at a time.
+ * Ketu is always opposite Rahu, so it changes sign at the same moments.
+ */
+function slowPlanets(startMs: number): SlowPlanet[] {
+  const out: SlowPlanet[] = [];
+  for (const name of ["Jupiter", "Saturn", "Rahu"]) {
+    const signIndex = signAtMs(name, startMs);
+
+    let enteredMs: number | null = null;
+    for (let d = 1; d <= SLOW_DAYS; d++) {
+      const ms = startMs - d * DAY_MS;
+      const before = signAtMs(name, ms);
+      if (before !== signIndex) {
+        enteredMs = crossing(name, ms, ms + DAY_MS, before);
+        break;
+      }
+    }
+
+    const changes: { ms: number; toSignIndex: number }[] = [];
+    let previous = signIndex;
+    for (let d = 1; d <= SLOW_DAYS; d++) {
+      const ms = startMs + d * DAY_MS;
+      const now = signAtMs(name, ms);
+      if (now !== previous) {
+        changes.push({ ms: crossing(name, ms - DAY_MS, ms, previous), toSignIndex: now });
+        previous = now;
+      }
+    }
+
+    const shift = (i: number, by: number) => (i + by) % 12;
+    for (const [planet, by] of name === "Rahu" ? [["Rahu", 0], ["Ketu", 6]] as const : [[name, 0]] as const) {
+      out.push({
+        planet,
+        sign: SIGNS[shift(signIndex, by)],
+        signIndex: shift(signIndex, by),
+        enteredOn: enteredMs === null ? null : istClock(enteredMs).date,
+        enteredUtc: enteredMs === null ? null : new Date(enteredMs).toISOString(),
+        changes: changes.map((c) => ({
+          toSign: SIGNS[shift(c.toSignIndex, by)],
+          toSignIndex: shift(c.toSignIndex, by),
+          date: istClock(c.ms).date,
+          atUtc: new Date(c.ms).toISOString(),
+        })),
+      });
+    }
+  }
+  return out;
 }

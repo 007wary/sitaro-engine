@@ -5,7 +5,7 @@
 // T1, T2, T3 and T5 are regression checks against the Phase 0 engine-test output.
 
 import { assert, assertAlmostEquals, assertEquals } from "@std/assert";
-import { calculateChart, NAKSHATRAS, navamsaSignIndex, SIGNS } from "../supabase/functions/_shared/engine.ts";
+import { calculateChart, dms, NAKSHATRAS, navamsaSignIndex, SIGNS } from "../supabase/functions/_shared/engine.ts";
 import { localToUtc } from "../supabase/functions/_shared/time.ts";
 import { validateBirthInput } from "../supabase/functions/_shared/validate.ts";
 
@@ -77,7 +77,12 @@ Deno.test("T4 Vimshottari matches Jagannatha Hora dates (same day)", () => {
     ["Moon", "2024-01-02"], ["Mars", "2034-01-02"], ["Rahu", "2041-01-01"], ["Jupiter", "2059-01-02"],
     ["Saturn", "2075-01-02"],
   ];
-  T4.vimshottari.mahadashas.forEach((md, i) => {
+  // 1.3.0: a 10th mahadasha, the first of the next cycle (Mercury again), right after Saturn
+  assertEquals(T4.vimshottari.mahadashas.length, 10);
+  const [ninth, tenth] = T4.vimshottari.mahadashas.slice(8);
+  assertEquals([tenth.lord, tenth.start, tenth.antardashas.length, tenth.antardashas[0].lord], ["Mercury", ninth.end, 9, "Mercury"]);
+  assertEquals(tenth.antardashas[8].end, tenth.end);
+  T4.vimshottari.mahadashas.slice(0, 9).forEach((md, i) => {
     assertEquals(md.lord, jhStarts[i][0]);
     const startMs = Date.parse(md.start);
     const jhMs = Date.parse(`${jhStarts[i][1]}T12:00:00+05:30`);
@@ -91,6 +96,27 @@ Deno.test("T4 Vimshottari matches Jagannatha Hora dates (same day)", () => {
   assertEquals(T4.vimshottari.current.mahadasha?.lord, "Moon");
   assertEquals(T4.vimshottari.current.antardasha?.lord, "Rahu");
   assertEquals(T4.vimshottari.current.nextAntardasha?.lord, "Jupiter");
+});
+
+Deno.test("1.3.0: the dasha list reaches at least 120 years after birth (every day of 1930)", () => {
+  for (let d = 0; d < 365; d++) {
+    const date = new Date(Date.UTC(1930, 0, 1) + d * 86_400_000).toISOString().slice(0, 10);
+    const c = calculateChart({ date, time: "12:00", latitude: 28.6, longitude: 77.2, timezone: "Asia/Kolkata", today: "2026-12-13" });
+    const mds = c.vimshottari.mahadashas;
+    const end = Date.parse(mds[mds.length - 1].end);
+    assert(end >= Date.parse(c.birth.utc) + 120 * 365.25 * 86_400_000 - 2 * 86_400_000, `${date}: list ends ${mds[mds.length - 1].end}`);
+    // No gaps: every mahadasha starts where the one before ended
+    for (let i = 1; i < mds.length; i++) assertEquals(mds[i].start, mds[i - 1].end, `${date}: gap before ${mds[i].lord}`);
+  }
+});
+
+Deno.test("1.3.0: the degree text cuts seconds, so a sign never shows 30°", () => {
+  assertEquals(dms(269.999871111490506), "29°59'59\""); // Sagittarius 29.99987° (showed 30°00'00" before)
+  assertEquals(dms(29.9999999), "29°59'59\"");
+  assertEquals(dms(30), "0°00'00\"");
+  assertEquals(dms(3 + 20 / 60), "3°20'00\""); // an exact value does not fall back to 3°19'59"
+  assertEquals(dms(101 + 16 / 60 + 41.78 / 3600), "11°16'41\""); // T4 Lagna (Cancer)
+  for (const p of [T4.lagna, ...T4.planets]) assert(!p.dms.startsWith("30°"));
 });
 
 Deno.test("T4 Navamsa (D9) signs and houses", () => {
@@ -111,7 +137,7 @@ Deno.test("T4 Navamsa (D9) signs and houses", () => {
   for (const p of T4.navamsa.planets) {
     assertEquals([p.sign, p.house], expected[p.planet], p.planet);
   }
-  assertEquals(T4.engine.version, "1.2.0");
+  assertEquals(T4.engine.version, "1.3.0");
 });
 
 Deno.test("Navamsa boundaries in every kind of sign", () => {

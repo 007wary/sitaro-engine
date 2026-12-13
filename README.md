@@ -18,7 +18,7 @@ This repository is public because it uses the [Swiss Ephemeris](https://www.astr
 | Houses | Whole-sign houses, with house lords |
 | Nakshatra | Nakshatra, pada and nakshatra lord for the Lagna and every planet |
 | Aspects | Parashari graha drishti (7th for all; Mars 4/8, Jupiter 5/9, Saturn 3/10). Rahu/Ketu aspects not included. |
-| Dasha | Vimshottari: all 9 mahadashas with antardashas, using true sidereal solar years; current and next period |
+| Dasha | Vimshottari: all 9 mahadashas with antardashas, plus the first mahadasha of the next cycle (since 1.3.0, so the list always reaches at least 120 years after birth), using true sidereal solar years; current and next period |
 | Navamsa (D9) | Parashari: each sign split into nine 3°20' parts, counted on from Aries (the same as the nakshatra pada); sign of the Lagna and every planet, houses counted from the D9 Lagna (since 1.1.0) |
 | Time zones | IANA time zone database (includes India's 1941–45 war time). For births in India before 1956 the result is flagged `needsTimeConfirmation`, and the caller may send its own `utcOffsetMinutes`. |
 
@@ -49,6 +49,8 @@ The function stores nothing and never logs birth details.
 ### `sky`
 
 `POST /functions/v1/sky` with `{ "date": "2026-12-02" }` returns the 9 planets (sidereal sign, nakshatra, retrograde) at **06:00 India time** on that date, and every planet that moves into another sign before 06:00 the next day, to the minute. Same settings as `chart`. Described by `SkyResult` in `supabase/functions/_shared/sky.ts`.
+
+Since 1.3.0 it also returns `slowPlanets`: Jupiter, Saturn, Rahu and Ketu, each with the India date it entered its present sign (looking back up to 3 years) and every sign change in the next 3 years, found to the minute. A retrograde Jupiter or Saturn can leave a sign and enter it again; every crossing is listed.
 
 ### `panchang`
 

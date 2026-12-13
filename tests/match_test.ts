@@ -125,7 +125,7 @@ Deno.test("Known birth times: Moon, Mangal from Lagna and Moon, no range", () =>
   assertEquals(r.range, { min: r.total, max: r.total, mayDiffer: false });
   assert(r.bride.mangal.fromLagna !== null);
   assertEquals(r.bride.moonDuringDay, null);
-  assertEquals(r.engine.version, "1.2.0");
+  assertEquals(r.engine.version, "1.3.0");
 });
 
 Deno.test("Unknown birth time: whole day checked, Mangal from Lagna left out, range when the Moon changes", () => {

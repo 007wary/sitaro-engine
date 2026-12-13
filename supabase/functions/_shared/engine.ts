@@ -10,11 +10,12 @@
 //   - Vimshottari dasha with "true sidereal solar years" (a year = the Sun returning to the same sidereal longitude)
 //   - Navamsa (D9): Parashari, each sign split into nine 3°20' parts (1.1.0)
 //   - Kundli matching (Ashtakoota, 36 points) + Mangal check: see match.ts (1.2.0)
+//   - 1.3.0: 10 mahadashas (list reaches 120+ years after birth); degree text cuts seconds; sky.ts adds slow planets
 
 import * as swe from "./swisseph/swe.ts";
 import { localToUtc } from "./time.ts";
 
-export const ENGINE_VERSION = "1.2.0";
+export const ENGINE_VERSION = "1.3.0";
 
 // ---------- Input and output types ----------
 
@@ -184,6 +185,8 @@ const PLANETS = [
 /** Extra Parashari aspects besides the 7th, counted from the planet's own house */
 const SPECIAL_ASPECTS: Record<string, number[]> = { Mars: [4, 8], Jupiter: [5, 9], Saturn: [3, 10] };
 
+/** The 9 mahadashas of the birth cycle + the first of the next cycle (1.3.0). */
+export const MAHADASHA_COUNT = 10;
 const NAK_SPAN = 360 / 27; // 13°20'
 const SIDEREAL_YEAR_DAYS = 365.256363; // only a first guess; the Sun's real position decides
 const DAY_MS = 86_400_000;
@@ -202,8 +205,12 @@ const rad = (d: number) => (d * Math.PI) / 180;
 const deg = (r: number) => (r * 180) / Math.PI;
 const jdToIso = (jd: number) => new Date(Math.round((jd - JD_UNIX_EPOCH) * DAY_MS)).toISOString();
 
-function dms(longitude: number): string {
-  const totalSec = Math.round((norm(longitude) % 30) * 3600);
+/**
+ * Degrees, minutes and seconds inside the sign. Seconds are cut, not rounded (1.3.0), so the last second of a
+ * sign shows 29°59'59" and never "30°00'00"". The tiny extra keeps an exact value from falling back by rounding.
+ */
+export function dms(longitude: number): string {
+  const totalSec = Math.floor((norm(longitude) % 30) * 3600 + 1e-6);
   const d = Math.floor(totalSec / 3600);
   const m = Math.floor((totalSec % 3600) / 60);
   const s = totalSec % 60;
@@ -303,9 +310,11 @@ function vimshottari(moonLongitude: number, birthJd: number, todayJd: number, to
     nextAntardasha: null,
   };
 
-  // The first mahadasha really started before birth; count from there. 9 mahadashas = 120 years.
+  // The first mahadasha really started before birth; count from there. 9 mahadashas = one 120-year cycle, which
+  // can end as early as about age 100. A 10th (the first of the next cycle, 1.3.0) makes the list always reach at
+  // least 120 years after birth.
   let y = -elapsedFrac * first.years;
-  for (let k = 0; k < 9; k++) {
+  for (let k = 0; k < MAHADASHA_COUNT; k++) {
     const md = DASHA[(startIdx + k) % 9];
     const mdStartJd = at(y);
     const mdEndJd = at(y + md.years);
@@ -408,7 +417,7 @@ export function calculateChart(input: BirthInput): ChartResult {
       nodes: "mean",
       houses: "whole sign",
       aspects: "Parashari graha drishti (Rahu/Ketu not included)",
-      dasha: "Vimshottari, true sidereal solar years",
+      dasha: "Vimshottari, true sidereal solar years (the 9 mahadashas + the first of the next cycle)",
       navamsa: "D9, Parashari (3°20' parts)",
     },
     birth: {
