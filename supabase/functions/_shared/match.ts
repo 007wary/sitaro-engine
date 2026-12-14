@@ -9,9 +9,18 @@
 // When a birth time is unknown, the Moon is checked through the whole day (every hour + 23:59),
 // so the result can say that the score may differ, with the lowest and highest possible total.
 
-import * as swe from "./swisseph/swe.ts";
-import { type BirthInput, calculateChart, ENGINE_VERSION, FLAGS, julianDayUt, NAKSHATRAS, SIGNS } from "./engine.ts";
-import { localToUtc } from "./time.ts";
+import {
+  type BirthInput,
+  calculateChart,
+  ENGINE_VERSION,
+  type MoonFacts,
+  moonThroughDay,
+  NAKSHATRAS,
+  SIGNS,
+} from "./engine.ts";
+
+// The Moon helpers moved to engine.ts in 1.4.0 (the chart uses them too); re-exported so old imports keep working.
+export { type MoonFacts, moonThroughDay };
 
 // ---------- Types ----------
 
@@ -24,16 +33,6 @@ export interface MatchPersonInput {
 export interface MatchInput {
   bride: MatchPersonInput;
   groom: MatchPersonInput;
-}
-
-/** The Moon facts the kootas need. */
-export interface MoonFacts {
-  /** 0 = Aries ... 11 = Pisces */
-  signIndex: number;
-  /** 0 = Ashwini ... 26 = Revati */
-  nakshatraIndex: number;
-  /** 0..30 within the sign (needed for the Sagittarius / Capricorn half-signs in Vashya) */
-  degreeInSign: number;
 }
 
 export interface Koota {
@@ -218,25 +217,6 @@ export function kootas(bride: MoonFacts, groom: MoonFacts): Koota[] {
 }
 
 export const totalOf = (list: Koota[]) => list.reduce((sum, k) => sum + k.points, 0);
-
-// ---------- Moon through the day (unknown birth time) ----------
-
-const NAK_SPAN = 360 / 27;
-
-function moonFacts(longitude: number): MoonFacts {
-  const lon = ((longitude % 360) + 360) % 360;
-  const signIndex = Math.floor(lon / 30);
-  return { signIndex, nakshatraIndex: Math.floor(lon / NAK_SPAN), degreeInSign: lon - signIndex * 30 };
-}
-
-/** The Moon every hour of the birth day (00:00 … 23:00) and at 23:59, local time. */
-export function moonThroughDay(birth: BirthInput): MoonFacts[] {
-  const times = [...Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, "0")}:00`), "23:59"];
-  return times.map((time) => {
-    const utc = localToUtc(birth.date, time, birth.timezone, birth.utcOffsetMinutes);
-    return moonFacts(swe.swe_calc_ut(julianDayUt(utc.utcMs), swe.SE_MOON, FLAGS).longitude);
-  });
-}
 
 // ---------- Main calculation ----------
 

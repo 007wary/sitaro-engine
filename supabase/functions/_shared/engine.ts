@@ -11,11 +11,13 @@
 //   - Navamsa (D9): Parashari, each sign split into nine 3°20' parts (1.1.0)
 //   - Kundli matching (Ashtakoota, 36 points) + Mangal check: see match.ts (1.2.0)
 //   - 1.3.0: 10 mahadashas (list reaches 120+ years after birth); degree text cuts seconds; sky.ts adds slow planets
+//   - 1.4.0: `moonDay` (the Moon through the whole birth day, for unknown birth times) and `yogas` (yogas.ts)
 
 import * as swe from "./swisseph/swe.ts";
 import { localToUtc } from "./time.ts";
+import { findYogas, type Yoga } from "./yogas.ts";
 
-export const ENGINE_VERSION = "1.3.0";
+export const ENGINE_VERSION = "1.4.0";
 
 // ---------- Input and output types ----------
 
@@ -109,6 +111,31 @@ export interface Navamsa {
   planets: VargaPlanet[];
 }
 
+/** The Moon facts at one moment (also used by the matching kootas, match.ts). */
+export interface MoonFacts {
+  /** 0 = Aries ... 11 = Pisces */
+  signIndex: number;
+  /** 0 = Ashwini ... 26 = Revati */
+  nakshatraIndex: number;
+  /** 0..30 within the sign (needed for the Sagittarius / Capricorn half-signs in Vashya) */
+  degreeInSign: number;
+}
+
+/**
+ * The Moon through the whole local birth day (1.4.0): every hour 00:00 … 23:00 and 23:59.
+ * Always calculated – the engine does not know whether the birth time is known; the caller decides when to use it.
+ */
+export interface MoonDay {
+  /** Every Moon sign seen during the day, in order */
+  signs: string[];
+  /** Every nakshatra seen during the day, in order */
+  nakshatras: string[];
+  /** One sign all day */
+  signStable: boolean;
+  /** One nakshatra all day */
+  nakshatraStable: boolean;
+}
+
 export interface ChartResult {
   engine: {
     name: string;
@@ -121,6 +148,8 @@ export interface ChartResult {
     aspects: string;
     dasha: string;
     navamsa: string;
+    moonDay: string;
+    yogas: string;
   };
   birth: {
     localDate: string;
@@ -141,6 +170,10 @@ export interface ChartResult {
   houses: House[];
   aspects: Aspect[];
   navamsa: Navamsa;
+  /** 1.4.0 */
+  moonDay: MoonDay;
+  /** 1.4.0: the yogas found by yogas.ts (empty list when none) */
+  yogas: Yoga[];
   vimshottari: {
     birthLord: string;
     /** Years of the first mahadasha left at birth */
@@ -255,10 +288,64 @@ function navamsa(lagnaLongitude: number, planets: PlanetPosition[]): Navamsa {
   };
 }
 
+/** The 12 houses (whole signs) with their lords and the planets in them. */
+export function housesFor(lagnaSignIndex: number, planets: { planet: string; house: number }[]): House[] {
+  return Array.from({ length: 12 }, (_, i) => {
+    const signIndex = (lagnaSignIndex + i) % 12;
+    return {
+      house: i + 1,
+      sign: SIGNS[signIndex],
+      signIndex,
+      lord: SIGN_LORDS[signIndex],
+      planets: planets.filter((p) => p.house === i + 1).map((p) => p.planet),
+    };
+  });
+}
+
+/** Parashari aspects (graha drishti), counted in whole houses; Rahu and Ketu have none here. */
+export function aspectsFor(planets: { planet: string; house: number }[]): Aspect[] {
+  return planets
+    .filter((p) => p.planet !== "Rahu" && p.planet !== "Ketu")
+    .map((p) => {
+      const offsets = [7, ...(SPECIAL_ASPECTS[p.planet] ?? [])].sort((a, b) => a - b);
+      const aspectsHouses = offsets.map((o) => ((p.house - 1 + o - 1) % 12) + 1);
+      const aspectsPlanets = planets
+        .filter((q) => q.planet !== p.planet && aspectsHouses.includes(q.house))
+        .map((q) => q.planet);
+      return { planet: p.planet, fromHouse: p.house, aspectsHouses, aspectsPlanets };
+    });
+}
+
 export function julianDayUt(utcMs: number): number {
   const d = new Date(utcMs);
   const hours = d.getUTCHours() + d.getUTCMinutes() / 60 + (d.getUTCSeconds() + d.getUTCMilliseconds() / 1000) / 3600;
   return swe.swe_julday(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), hours, swe.SE_GREG_CAL);
+}
+
+function moonFacts(longitude: number): MoonFacts {
+  const lon = norm(longitude);
+  const signIndex = Math.floor(lon / 30);
+  return { signIndex, nakshatraIndex: Math.floor(lon / NAK_SPAN), degreeInSign: lon - signIndex * 30 };
+}
+
+/** The Moon every hour of the local birth day (00:00 … 23:00) and at 23:59 (moved here from match.ts in 1.4.0). */
+export function moonThroughDay(birth: BirthInput): MoonFacts[] {
+  const times = [...Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, "0")}:00`), "23:59"];
+  return times.map((time) => {
+    const utc = localToUtc(birth.date, time, birth.timezone, birth.utcOffsetMinutes);
+    return moonFacts(swe.swe_calc_ut(julianDayUt(utc.utcMs), swe.SE_MOON, FLAGS).longitude);
+  });
+}
+
+/** Summary of the Moon samples of a day: every sign and nakshatra seen, in order, and whether each stayed the same. */
+export function moonDayOf(samples: MoonFacts[]): MoonDay {
+  const signs: string[] = [];
+  const nakshatras: string[] = [];
+  for (const s of samples) {
+    if (!signs.includes(SIGNS[s.signIndex])) signs.push(SIGNS[s.signIndex]);
+    if (!nakshatras.includes(NAKSHATRAS[s.nakshatraIndex])) nakshatras.push(NAKSHATRAS[s.nakshatraIndex]);
+  }
+  return { signs, nakshatras, signStable: signs.length === 1, nakshatraStable: nakshatras.length === 1 };
 }
 
 /** True obliquity of the ecliptic (falls back to the mean formula). */
@@ -377,27 +464,8 @@ export function calculateChart(input: BirthInput): ChartResult {
     planets.push({ planet: name, ...pos, house: houseOf(pos.signIndex), retrograde: null, speed: rahu.speed_long });
   }
 
-  const houses: House[] = Array.from({ length: 12 }, (_, i) => {
-    const signIndex = (lagna.signIndex + i) % 12;
-    return {
-      house: i + 1,
-      sign: SIGNS[signIndex],
-      signIndex,
-      lord: SIGN_LORDS[signIndex],
-      planets: planets.filter((p) => p.house === i + 1).map((p) => p.planet),
-    };
-  });
-
-  const aspects: Aspect[] = planets
-    .filter((p) => p.planet !== "Rahu" && p.planet !== "Ketu")
-    .map((p) => {
-      const offsets = [7, ...(SPECIAL_ASPECTS[p.planet] ?? [])].sort((a, b) => a - b);
-      const aspectsHouses = offsets.map((o) => ((p.house - 1 + o - 1) % 12) + 1);
-      const aspectsPlanets = planets
-        .filter((q) => q.planet !== p.planet && aspectsHouses.includes(q.house))
-        .map((q) => q.planet);
-      return { planet: p.planet, fromHouse: p.house, aspectsHouses, aspectsPlanets };
-    });
+  const houses = housesFor(lagna.signIndex, planets);
+  const aspects = aspectsFor(planets);
 
   const todayIso = input.today ? `${input.today}T00:00:00.000Z` : new Date().toISOString();
   const todayJd = julianDayUt(Date.parse(todayIso));
@@ -419,6 +487,8 @@ export function calculateChart(input: BirthInput): ChartResult {
       aspects: "Parashari graha drishti (Rahu/Ketu not included)",
       dasha: "Vimshottari, true sidereal solar years (the 9 mahadashas + the first of the next cycle)",
       navamsa: "D9, Parashari (3°20' parts)",
+      moonDay: "Moon every hour of the local birth day + 23:59",
+      yogas: "Gajakesari, Budhaditya, Chandra-Mangal, Pancha Mahapurusha, Parashari Raj yoga + yogakaraka (basic rules)",
     },
     birth: {
       localDate: input.date,
@@ -438,6 +508,8 @@ export function calculateChart(input: BirthInput): ChartResult {
     houses,
     aspects,
     navamsa: navamsa(lagna.longitude, planets),
+    moonDay: moonDayOf(moonThroughDay(input)),
+    yogas: findYogas(planets, houses, aspects),
     vimshottari: vimshottari(moon.longitude, jd, todayJd, todayIso),
   };
 }

@@ -20,6 +20,8 @@ This repository is public because it uses the [Swiss Ephemeris](https://www.astr
 | Aspects | Parashari graha drishti (7th for all; Mars 4/8, Jupiter 5/9, Saturn 3/10). Rahu/Ketu aspects not included. |
 | Dasha | Vimshottari: all 9 mahadashas with antardashas, plus the first mahadasha of the next cycle (since 1.3.0, so the list always reaches at least 120 years after birth), using true sidereal solar years; current and next period |
 | Navamsa (D9) | Parashari: each sign split into nine 3°20' parts, counted on from Aries (the same as the nakshatra pada); sign of the Lagna and every planet, houses counted from the D9 Lagna (since 1.1.0) |
+| Moon through the birth day | `moonDay`: the Moon every hour of the local birth day (00:00 … 23:00) and at 23:59 – every sign and nakshatra seen, and whether each stayed the same all day. Always included; useful when the birth time is unknown (since 1.4.0) |
+| Yogas | `yogas`: five classical yogas with their basic rules (see below), since 1.4.0 |
 | Time zones | IANA time zone database (includes India's 1941–45 war time). For births in India before 1956 the result is flagged `needsTimeConfirmation`, and the caller may send its own `utcOffsetMinutes`. |
 
 These settings were chosen to match the free reference software Jagannatha Hora. On the test chart in `tests/` every planet and the Lagna agree within 5 arc-seconds, and the dasha dates fall on the same day.
@@ -90,6 +92,24 @@ Neither function stores anything or logs the request.
 | Unknown birth time | The Moon is checked every hour of the birth day and at 23:59; the result lists every Moon sign + nakshatra seen and the lowest and highest possible total. No Mangal check from the Lagna |
 
 The tables are the standard North Indian ones as used by Drik Panchang's Kundali Milan: every koota matches it on 6 test pairs in `tests/match_test.ts` (Drik Panchang leaves the half point out of its total; `total` here is the real sum). PyJHora (an open-source port of Jagannatha Hora) was the starting point; it reads the Gana table the other way round and differs in two Yoni cells. Described by `MatchResult` in `supabase/functions/_shared/match.ts`. The function stores nothing and never logs birth details.
+
+## Yogas (since 1.4.0)
+
+Only five well-known yogas, each with its basic classical rule and no extra cancelling conditions, so anyone can check
+them by hand. Rahu and Ketu never take part. Houses are whole-sign houses, as in the chart.
+
+| Yoga | Rule | `basis` |
+|---|---|---|
+| Gajakesari | Jupiter in house 1, 4, 7 or 10 counted from the Moon's sign | `moon` |
+| Budhaditya | Sun and Mercury in the same sign | `none` |
+| Chandra-Mangal | Moon and Mars in the same sign or in opposite signs (mutual 7th) | `moon` |
+| Pancha Mahapurusha | Mars (Ruchaka), Mercury (Bhadra), Jupiter (Hamsa), Venus (Malavya) or Saturn (Shasha) in its own or exalted sign and in house 1, 4, 7 or 10 from the Lagna | `lagna` |
+| Raj yoga (Parashari) | Two different planets, one ruling a kendra (house 1, 4, 7, 10), the other a trikona (house 1, 5, 9), linked by sitting in the same sign, by aspecting each other, or by sign exchange | `lagna` |
+| Yogakaraka | One planet (not the Lagna lord) that alone rules a kendra (4, 7, 10) and a trikona (5, 9) | `lagna` |
+
+`basis` says what a yoga depends on: `lagna` needs a known birth time; `moon` needs the Moon's sign, so with an unknown
+birth time it holds only when `moonDay.signStable` is true; `none` uses planet signs only. Budhaditya and Raj yoga by
+these rules are found in many charts. Described by `Yoga` in `supabase/functions/_shared/yogas.ts`.
 
 ## Run the tests
 
