@@ -12,6 +12,13 @@
 //   Rahu Kaal         – sunrise→sunset split into 8 parts; part by weekday (Sun 8, Mon 2, Tue 7, Wed 5,
 //                       Thu 6, Fri 4, Sat 3)
 //   Abhijit muhurat   – the 8th of 15 equal parts of the day (around local noon); by tradition none on Wednesday
+//   Choghadiya        – sunrise→sunset and sunset→next sunrise each split into 8 parts. Day: starts with the
+//                       weekday lord's Choghadiya and runs Udveg→Char→Labh→Amrit→Kaal→Shubh→Rog (and round);
+//                       night: starts 5 places on and runs Shubh→Amrit→Char→Rog→Kaal→Labh→Udveg (and round)
+//   Hora              – 12 equal day parts and 12 equal night parts; the first is the weekday lord, then
+//                       Sun→Venus→Mercury→Moon→Saturn→Jupiter→Mars (and round)
+//   Special days      – Ekadashi, Purnima and Amavasya in the next 30 days (from the date): the day whose
+//                       local sunrise they cover, or (a tithi that covers no sunrise) the day they fall in
 //
 // Tithi, nakshatra, yoga and karana are listed from sunrise until the next sunrise, each with its end time.
 // Positions: standard Lahiri (SE_SIDM_LAHIRI) with apparent positions, as used by India's Rashtriya Panchang
@@ -36,6 +43,18 @@ export const YOGAS = [
 const MOVABLE_KARANAS = ["Bava", "Balava", "Kaulava", "Taitila", "Garaja", "Vanija", "Vishti"];
 export const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const RAHU_KAAL_PART = [8, 2, 7, 5, 6, 4, 3]; // Sunday..Saturday, 1-based part of the day
+
+/** Choghadiya names in day order; each belongs to a planet (Sun, Venus, Mercury, Moon, Saturn, Jupiter, Mars). */
+export const CHOGHADIYAS = ["Udveg", "Char", "Labh", "Amrit", "Kaal", "Shubh", "Rog"] as const;
+/** Hora planets in their order (the same planets as CHOGHADIYAS, index for index). */
+export const HORA_PLANETS = ["Sun", "Venus", "Mercury", "Moon", "Saturn", "Jupiter", "Mars"] as const;
+/** Sunday..Saturday: index of the weekday lord in CHOGHADIYAS / HORA_PLANETS. */
+const WEEKDAY_LORD = [0, 3, 6, 2, 5, 1, 4];
+const CHOGHADIYA_QUALITY: Record<string, ChoghadiyaQuality> = {
+  Amrit: "good", Shubh: "good", Labh: "good", Char: "neutral", Udveg: "avoid", Kaal: "avoid", Rog: "avoid",
+};
+/** How many days specialDays looks ahead, counting the requested date. */
+export const SPECIAL_DAYS_SPAN = 30;
 
 const SUNRISE_ALTITUDE = -0.8333;
 const NAK_SPAN = 360 / 27;
@@ -74,6 +93,32 @@ export interface TithiSegment extends Segment {
   number: number;
 }
 
+export type ChoghadiyaQuality = "good" | "neutral" | "avoid";
+
+export interface ChoghadiyaPart {
+  name: string;
+  quality: ChoghadiyaQuality;
+  start: Moment;
+  end: Moment;
+}
+
+export interface HoraPart {
+  planet: string;
+  start: Moment;
+  end: Moment;
+}
+
+export interface SpecialDay {
+  /** Local date "YYYY-MM-DD" whose tithi at local sunrise is this one */
+  date: string;
+  kind: "ekadashi" | "purnima" | "amavasya";
+  paksha: "Shukla" | "Krishna";
+  /** true = the tithi runs at that day's sunrise; false = it holds no sunrise and falls within that day */
+  atSunrise: boolean;
+  /** When that tithi ends */
+  ends: Moment;
+}
+
 export interface PanchangResult {
   date: string;
   place: { latitude: number; longitude: number; timezone: string };
@@ -88,6 +133,12 @@ export interface PanchangResult {
   rahuKaal: { start: Moment; end: Moment };
   /** null on Wednesday (by tradition) */
   abhijit: { start: Moment; end: Moment } | null;
+  /** 8 day parts (sunrise→sunset) and 8 night parts (sunset→next sunrise) */
+  choghadiya: { day: ChoghadiyaPart[]; night: ChoghadiyaPart[] };
+  /** 24 horas: 12 day, then 12 night */
+  hora: HoraPart[];
+  /** Days from the date (included) to SPECIAL_DAYS_SPAN days on, tithi at sunrise Ekadashi / Purnima / Amavasya */
+  specialDays: SpecialDay[];
 }
 
 const norm = (x: number) => ((x % 360) + 360) % 360;
@@ -256,5 +307,81 @@ function panchangWithStandardLahiri(input: PanchangInput): PanchangResult {
     karana,
     rahuKaal: { start: moment(rahuStart), end: moment(rahuStart + dayLength / 8) },
     abhijit: weekday === 3 ? null : { start: moment(sunriseJd + 7 * muhurta), end: moment(sunriseJd + 8 * muhurta) },
+    choghadiya: choghadiyaParts(weekday, sunriseJd, sunsetJd, nextSunriseJd, moment),
+    hora: horaParts(weekday, sunriseJd, sunsetJd, nextSunriseJd, moment),
+    specialDays: specialDays(date, latitude, longitude, timezone, elongation, moment),
   };
+}
+
+/** Day and night Choghadiya for a weekday (0 = Sunday). */
+export function choghadiyaParts(
+  weekday: number, sunriseJd: number, sunsetJd: number, nextSunriseJd: number, moment: (jd: number) => Moment,
+): { day: ChoghadiyaPart[]; night: ChoghadiyaPart[] } {
+  const parts = (startIndex: number, step: number, from: number, to: number) => {
+    const len = (to - from) / 8;
+    return Array.from({ length: 8 }, (_, i) => {
+      const name = CHOGHADIYAS[(startIndex + i * step) % 7];
+      return { name, quality: CHOGHADIYA_QUALITY[name], start: moment(from + i * len), end: moment(from + (i + 1) * len) };
+    });
+  };
+  const dayStart = WEEKDAY_LORD[weekday];
+  return {
+    day: parts(dayStart, 1, sunriseJd, sunsetJd),
+    night: parts((dayStart + 5) % 7, 5, sunsetJd, nextSunriseJd), // +5 = two places back, round 7
+  };
+}
+
+/** 12 day horas and 12 night horas for a weekday (0 = Sunday). */
+export function horaParts(
+  weekday: number, sunriseJd: number, sunsetJd: number, nextSunriseJd: number, moment: (jd: number) => Moment,
+): HoraPart[] {
+  const start = WEEKDAY_LORD[weekday];
+  const dayLen = (sunsetJd - sunriseJd) / 12;
+  const nightLen = (nextSunriseJd - sunsetJd) / 12;
+  return Array.from({ length: 24 }, (_, i) => {
+    const from = i < 12 ? sunriseJd + i * dayLen : sunsetJd + (i - 12) * nightLen;
+    const len = i < 12 ? dayLen : nightLen;
+    return { planet: HORA_PLANETS[(start + i) % 7], start: moment(from), end: moment(from + len) };
+  });
+}
+
+/**
+ * Ekadashi (Shukla 11 / Krishna 11), Purnima and Amavasya. A day is listed when the tithi runs at its local
+ * sunrise; a tithi that holds no sunrise (it starts after one sunrise and ends before the next) is listed on the
+ * day it falls in, with atSunrise false – so every Ekadashi, Purnima and Amavasya in the window appears.
+ */
+function specialDays(
+  date: string, latitude: number, longitude: number, timezone: string,
+  elongation: (jd: number) => number, moment: (jd: number) => Moment,
+): SpecialDay[] {
+  const kindOf = (i: number) => i === 10 || i === 25 ? "ekadashi" : i === 14 ? "purnima" : i === 29 ? "amavasya" : null;
+  const first = Date.parse(`${date}T00:00:00Z`);
+  const days: string[] = [];
+  const sunrises: number[] = [];
+  for (let d = 0; d <= SPECIAL_DAYS_SPAN; d++) {
+    const day = new Date(first + d * 86_400_000).toISOString().slice(0, 10);
+    days.push(day);
+    sunrises.push(findSunCrossing(julianDayUt(localToUtc(day, "00:00", timezone).utcMs), latitude, longitude, true, 24));
+  }
+  const idx = sunrises.map((jd) => Math.floor(norm(elongation(jd)) / 12));
+  const tithiEnd = (fromJd: number, index: number) =>
+    whenAdvanced(elongation, fromJd, norm((index + 1) * 12 - norm(elongation(fromJd))) || 12);
+
+  const out: SpecialDay[] = [];
+  for (let d = 0; d < SPECIAL_DAYS_SPAN; d++) {
+    const atRise = kindOf(idx[d]);
+    if (atRise) {
+      out.push({ date: days[d], kind: atRise, paksha: idx[d] < 15 ? "Shukla" : "Krishna", atSunrise: true, ends: moment(tithiEnd(sunrises[d], idx[d])) });
+    }
+    const skipped = (idx[d] + 1) % 30;
+    const skippedKind = kindOf(skipped);
+    if (skippedKind && (idx[d + 1] - idx[d] + 30) % 30 === 2) {
+      const starts = tithiEnd(sunrises[d], idx[d]);
+      out.push({
+        date: days[d], kind: skippedKind, paksha: skipped < 15 ? "Shukla" : "Krishna", atSunrise: false,
+        ends: moment(tithiEnd(starts + SECOND, skipped)),
+      });
+    }
+  }
+  return out;
 }
