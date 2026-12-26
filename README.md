@@ -2,7 +2,7 @@
 
 [![Tests](https://github.com/007wary/sitaro-engine/actions/workflows/test.yml/badge.svg)](https://github.com/007wary/sitaro-engine/actions/workflows/test.yml)
 
-The open-source astrology calculation engine behind **Sitaro: AI Kundli & Astrology** (Android, by Wary Dev).
+The open-source astrology calculation engine behind **Sitaro: AI Kundli & Astrology** (Android, by Wary Digital).
 It runs as Supabase Edge Functions: `chart` turns birth details into a Vedic (sidereal) birth chart, `sky` gives the day's planet positions for the daily horoscope, `panchang` gives the day's Panchang for a place, and `match` gives Kundli matching (Ashtakoota) for two people.
 
 This repository is public because it uses the [Swiss Ephemeris](https://www.astro.com/swisseph/), which is licensed under the GNU Affero General Public License v3. The engine is published under the same licence (see `LICENSE`). The Sitaro app itself, its AI prompts and its other server functions are separate programs that only call this engine over the network.
